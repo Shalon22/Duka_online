@@ -1,4 +1,4 @@
-import database from "../Db/database.js";
+import database from "../Db/db.js";
 const orders = database.orders;
 const users = database.users;
 const products = database.products;

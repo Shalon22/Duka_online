@@ -1,96 +1,140 @@
-import express from 'express' //is a node js framework
-import chalk from 'chalk'
-import productRoutes from './Routes/product.routes.js';
-import database from "./Db/database.js"
-console.log(database)
-const app = express()
-import userRoutes from "./Routes/user.routes.js"
-import categoryRoutes from "./Routes/category.routes.js" 
-import orderRoutes from "./Routes/orders.routes.js"
+import express from 'express';
+import chalk from 'chalk';
+import database from './Db/db.js';
+import pool from './Db/db.js';
+import dotenv from 'dotenv'
+dotenv.config()
 
-//middleware       
-app.use(express.json()) //inbuilt method for reading json data
-app.use("/products", productRoutes)
-app.use("/users",userRoutes)
-app.use("/categories", categoryRoutes)
-app.use("/orders", orderRoutes)
-console.log(database.products)
-//mock database of products
-const products = database.products
-console.log(products)
-//endpoints
-//health-checks status of express
-app.get("/health",(req, res) => {
-    res.json({status: "ok"})
-})
-//returns all the products
-app.get("/all",(req, res) => {
-    res.json(products)
-})
-//get one product by id
-app.get("/products/:id",(req, res) => {
-    //const id =req.params.id => also correct depending on your choice
-    const { id } =req.params
+import userRoutes from './Routes/user.routes.js';
 
-    const product =products.find((p) => p.id === Number(id))
-    if (!product) {
-        return res.status(404).json({ error: "Product not found"})
-    }
-    res.json(product)
-})
+/*import productRoutes from './Routes/product.routes.js';
 
-//filter products by category
-app.get("/products", (req, res) => {
-    const { category } = req.query;
+import categoryRoutes from './Routes/category.routes.js';
+import orderRoutes from './Routes/orders.routes.js'*/
+const PORT = process.env.PORT
+const app = express();
+const products = database.products;
 
-    const filteredProducts = products.filter((p) => p.category === category)
-    if (filteredProducts.length === 0) {
-        return res.status(404).json({error: "no products in this category" })
-    }
-    res.json(filteredProducts)
-})
-//CRUD ie create, read(fetch), update, delete
-// post end-add a product to the json
-app.post("/add-products", (req, res) => {
-    //product_name, price, category
-    const { product_name, price, category } = req.body
-    //imput validation
-    if (!product_name || !price ||!category){
-        return res.status(400).json({error:"All fields are required"})
-    }
-    const newProduct = {
-        id: products.length + 1,
-        product_name,
-        price,
-        category
-    }
-    console.log(newProduct)
-    products.push(newProduct)
-    res.status(201).json(products)   
-})
-//update endpoint => update a product
-app.put("/products/:id", (req, res) => {
-    const { id } = req.params
-    //add some imput validation
-    const product = products.find((p) => p.id === Number(id))
-    const { product_name } = req.body
-    product.product_name = product_name;
-    res.json(products)
-})
-//delete endpoints
-app.delete("/delete/:id", (req, res) =>{
-    const { id } = req.params
-    const productIndex = products.findIndex((p) => p.id === Number(id))
-    const deleteProduct = products.slice(productIndex, 1)
-    res.json({
-        "message": "Product deleted successfull",
-        product: deleteProduct[0]
-     })
+// Middleware
+app.use(express.json());
 
-})
-app.listen(3001,() => {
-    console.log(chalk.green('server is running on http://localhost:3001'))
-})
-//http://localhost:3001/products/add
+app.use('/users', userRoutes);
 
+// Optional modular routers (uncomment if active)
+/*app.use('/products', productRoutes);
 
+// app.use('/categories', categoryRoutes);
+//app.use('/orders', orderRoutes)*/
+
+// Health check
+app.get('/health', (req, res) => {
+  res.json({ status: 'ok' });
+});
+
+const startServer = async () => {
+
+  try {
+    
+    await pool.query("SELECT NOW()");
+    console.log(chalk.green("Postgres connected successfully!"))
+    app.listen(3001, () => {
+      
+      console.log(chalk.green('server is running on http://localhost:3001'));
+    });
+    
+ } catch (error) {
+    console.log(chalk.red(`database connection failed with error: ${error.message}`))
+   process.exit(1)
+
+  }
+
+}
+startServer() 
+
+// Ensure JSON body parsing is enabled so req.body is defined
+app.use(express.json());
+
+// Get all products
+app.get('/all', (req, res) => {
+  res.json(products);
+});
+
+// Filter products by category query (?category=...)
+app.get('/products', (req, res) => {
+  const { category } = req.query;
+  if (!category) {
+    return res.json(products);
+  }
+  const filteredProducts = products.filter((p) => p.category === category);
+
+  if (filteredProducts.length === 0) {
+    return res.status(404).json({ error: 'No products in this category' });
+  }
+  res.json(filteredProducts);
+});
+
+// Get single product by ID
+app.get('/products/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const product = products.find((p) => p.id === id);
+
+  if (!product) {
+    return res.status(404).json({ error: 'Product not found' });
+  }
+  res.json(product);
+});
+
+// Add a product (POST /products/add)
+app.post('/products/add', (req, res) => {
+  const { product_name, price, category } = req.body;
+
+  if (!product_name || price == null || !category) {
+    return res.status(400).json({ error: 'All fields are required' });
+  }
+
+  const nextId =
+    products.reduce((max, p) => Math.max(max, Number(p.id) || 0), 0) + 1;
+
+  const newProduct = {
+    id: nextId,
+    product_name,
+    price,
+    category,
+  };
+
+  products.push(newProduct);
+  res.status(201).json(newProduct);
+});
+
+// Update product by ID
+app.put('/products/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const product = products.find((p) => p.id === id);
+
+  if (!product) {
+    return res.status(404).json({ error: 'Product not found' });
+  }
+
+  const { product_name, price, category } = req.body;
+  if (product_name !== undefined) product.product_name = product_name;
+  if (price !== undefined) product.price = price;
+  if (category !== undefined) product.category = category;
+
+  res.json(product);
+});
+
+// Delete product by ID
+app.delete('/delete/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const productIndex = products.findIndex((p) => p.id === id);
+
+  if (productIndex === -1) {
+    return res.status(404).json({ error: 'Product not found' });
+  }
+
+  const [deletedProduct] = products.splice(productIndex, 1);
+  res.json({
+    message: 'Product deleted successfully',
+    product: deletedProduct,
+  });
+});
